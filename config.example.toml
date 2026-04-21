@@ -1,0 +1,42 @@
+[server]
+name = "Albite"
+version = "0.1.0"
+protocol_version = "2025-11-25"
+request_timeout_secs = 30
+max_concurrent_calls = 4
+key_cooldown_secs = 30
+
+# xAI powers both:
+# - xai_search_web
+# - xai_write_text
+[xai]
+base_url = "https://api.x.ai/v1"
+# proxy_url = "http://127.0.0.1:7890"
+search_model = "grok-4-latest"
+writing_model = "grok-4-latest"
+
+[[xai.api_keys]]
+id = "primary"
+value = "replace-with-xai-api-key"
+
+# Optional: configure multiple keys for rotation/failover.
+[[xai.api_keys]]
+id = "secondary"
+value = "replace-with-second-xai-api-key"
+
+# Kimi powers:
+# - kimi_write_text
+# Note: this integration currently relies on User-Agent: KimiCLI/1.3.
+[kimi]
+base_url = "https://api.kimi.com/coding/v1"
+# proxy_url = "http://127.0.0.1:7890"
+writing_model = "kimi-for-coding"
+
+[[kimi.api_keys]]
+id = "mainland"
+value = "replace-with-kimi-code-api-key"
+
+# Optional: configure multiple keys for rotation/failover.
+[[kimi.api_keys]]
+id = "backup"
+value = "replace-with-second-kimi-code-api-key"
