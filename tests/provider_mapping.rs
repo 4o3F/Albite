@@ -12,6 +12,7 @@ use albite::{
     error,
     providers::{
         credentials::key_pool::{KeyPool, KeyRecord, KeyRemovalCallback},
+        deepseek::{client::DeepSeekClient, writing::DeepSeekWritingProvider},
         kimi::{client::KimiClient, writing::KimiWritingProvider},
         xai::{client::XaiClient, search::XaiSearchProvider, writing::XaiWritingProvider},
     },
@@ -290,6 +291,76 @@ fn xai_proxy_setting_parses_from_config_file() {
 }
 
 #[tokio::test]
+async fn deepseek_writing_provider_uses_chat_completions_endpoint() {
+    let (base_url, calls, handle) = start_mock(|request, _| {
+        assert_eq!(request.body["model"], "deepseek-v4-pro");
+        assert_eq!(request.body["stream"], false);
+        (
+            StatusCode::OK,
+            json!({
+                "model": "deepseek-v4-pro",
+                "choices": [
+                    {
+                        "message": {
+                            "content": serde_json::to_string(&json!({
+                                "text": "DeepSeek polished copy",
+                                "warnings": ["kept concise"]
+                            }))
+                            .unwrap()
+                        }
+                    }
+                ]
+            }),
+        )
+    })
+    .await;
+
+    let key_pool = Arc::new(
+        KeyPool::new(
+            "deepseek",
+            vec![key("primary", "deepseek-key")],
+            Duration::from_secs(30),
+            noop_callback(),
+        )
+        .unwrap(),
+    );
+    let client = DeepSeekClient::new(base_url, None, Duration::from_secs(5), key_pool).unwrap();
+    let provider = DeepSeekWritingProvider::new(client, "deepseek-v4-pro".to_string());
+
+    let response = provider
+        .write(WritingRequest {
+            mode: WritingMode::Polish,
+            prompt: None,
+            text: Some("make this tighter".to_string()),
+            tone: Some("professional".to_string()),
+            audience: None,
+            format: WritingFormat::PlainText,
+            constraints: vec!["keep it concise".to_string()],
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(response.provider, "deepseek");
+    assert_eq!(response.model, "deepseek-v4-pro");
+    assert_eq!(response.text, "DeepSeek polished copy");
+    assert_eq!(response.warnings, vec!["kept concise"]);
+
+    let calls = calls.lock().await;
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].authorization, "Bearer deepseek-key");
+    assert_eq!(calls[0].path, "/v1/chat/completions");
+    assert_eq!(calls[0].body["messages"][0]["role"], "user");
+    assert!(
+        calls[0].body["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Return JSON only matching this JSON Schema")
+    );
+
+    handle.abort();
+}
+
+#[tokio::test]
 async fn kimi_writing_provider_uses_chat_completions_endpoint() {
     let (base_url, calls, handle) = start_mock(|request, _| {
         assert_eq!(request.body["model"], "kimi-for-coding");
@@ -348,19 +419,24 @@ async fn kimi_writing_provider_uses_chat_completions_endpoint() {
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].authorization, "Bearer kimi-key");
     assert_eq!(calls[0].body["messages"][0]["role"], "user");
-    assert!(calls[0].body["messages"][0]["content"]
-        .as_str()
-        .unwrap()
-        .contains("Return JSON only matching this JSON Schema"));
+    assert!(
+        calls[0].body["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Return JSON only matching this JSON Schema")
+    );
 
     handle.abort();
 }
 
 #[test]
-fn provider_registry_supports_kimi_alongside_xai() {
-    let mut config = config::Config::test_defaults(std::path::PathBuf::from("/tmp/albite-kimi.toml"));
+fn provider_registry_supports_kimi_and_deepseek_alongside_xai() {
+    let mut config =
+        config::Config::test_defaults(std::path::PathBuf::from("/tmp/albite-providers.toml"));
     config.kimi.base_url = "http://127.0.0.1:1/v1".to_string();
     config.kimi.writing_model = "kimi-for-coding".to_string();
+    config.deepseek.base_url = "http://127.0.0.1:1/v1".to_string();
+    config.deepseek.writing_model = "deepseek-v4-pro".to_string();
 
     let registry = albite::providers::registry::ProviderRegistry::new(Arc::new(config));
     assert!(registry.build().is_ok());

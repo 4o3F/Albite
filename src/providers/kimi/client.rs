@@ -153,6 +153,9 @@ fn summarize_body(status: StatusCode, body: &str) -> String {
     if trimmed.is_empty() {
         status.to_string()
     } else {
-        format!("{status}: {}", trimmed.chars().take(240).collect::<String>())
+        format!(
+            "{status}: {}",
+            trimmed.chars().take(240).collect::<String>()
+        )
     }
 }

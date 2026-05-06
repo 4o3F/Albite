@@ -27,6 +27,7 @@ impl ClientHandler for DummyClient {
 struct MockSearchProvider;
 struct MockXaiWritingProvider;
 struct MockKimiWritingProvider;
+struct MockDeepSeekWritingProvider;
 
 #[async_trait]
 impl SearchCapability for MockSearchProvider {
@@ -78,6 +79,22 @@ impl WritingCapability for MockKimiWritingProvider {
     }
 }
 
+#[async_trait]
+impl WritingCapability for MockDeepSeekWritingProvider {
+    async fn write(
+        &self,
+        request: WritingRequest,
+    ) -> Result<WritingResponse, error::ProviderError> {
+        Ok(WritingResponse {
+            mode: request.mode,
+            text: "DeepSeek polished message".to_string(),
+            warnings: vec!["structured output".to_string()],
+            provider: "mock-deepseek".to_string(),
+            model: "mock-deepseek-model".to_string(),
+        })
+    }
+}
+
 #[tokio::test]
 async fn stdio_server_supports_initialize_list_and_call() -> anyhow::Result<()> {
     let config = Arc::new(config::Config::test_defaults(std::path::PathBuf::from(
@@ -86,7 +103,13 @@ async fn stdio_server_supports_initialize_list_and_call() -> anyhow::Result<()> 
     let search: Arc<dyn SearchCapability> = Arc::new(MockSearchProvider);
     let xai_writing: Arc<dyn WritingCapability> = Arc::new(MockXaiWritingProvider);
     let kimi_writing: Arc<dyn WritingCapability> = Arc::new(MockKimiWritingProvider);
-    let services = AppServices::new(search, Some(xai_writing), Some(kimi_writing));
+    let deepseek_writing: Arc<dyn WritingCapability> = Arc::new(MockDeepSeekWritingProvider);
+    let services = AppServices::new(
+        search,
+        Some(xai_writing),
+        Some(kimi_writing),
+        Some(deepseek_writing),
+    );
     let server = mcp::server::McpServer::new(config, services);
 
     let (server_transport, client_transport) = tokio::io::duplex(16 * 1024);
@@ -98,10 +121,11 @@ async fn stdio_server_supports_initialize_list_and_call() -> anyhow::Result<()> 
     let client = DummyClient.serve(client_transport).await?;
 
     let list = client.peer().list_all_tools().await?;
-    assert_eq!(list.len(), 3);
+    assert_eq!(list.len(), 4);
     assert!(list.iter().any(|tool| tool.name == "xai_search_web"));
     assert!(list.iter().any(|tool| tool.name == "xai_write_text"));
     assert!(list.iter().any(|tool| tool.name == "kimi_write_text"));
+    assert!(list.iter().any(|tool| tool.name == "deepseek_write_text"));
 
     let search = client
         .peer()
@@ -141,8 +165,14 @@ async fn stdio_server_supports_initialize_list_and_call() -> anyhow::Result<()> 
         )
         .await?;
     assert_eq!(write.is_error, Some(false));
-    assert_eq!(write.structured_content.as_ref().unwrap()["text"], "Polished message");
-    assert_eq!(write.structured_content.as_ref().unwrap()["provider"], "mock-xai");
+    assert_eq!(
+        write.structured_content.as_ref().unwrap()["text"],
+        "Polished message"
+    );
+    assert_eq!(
+        write.structured_content.as_ref().unwrap()["provider"],
+        "mock-xai"
+    );
 
     let kimi_write = client
         .peer()
@@ -167,6 +197,31 @@ async fn stdio_server_supports_initialize_list_and_call() -> anyhow::Result<()> 
     assert_eq!(
         kimi_write.structured_content.as_ref().unwrap()["provider"],
         "mock-kimi"
+    );
+
+    let deepseek_write = client
+        .peer()
+        .call_tool(
+            CallToolRequestParams::new("deepseek_write_text").with_arguments(
+                serde_json::json!({
+                    "mode": "draft",
+                    "prompt": "Write a concise technical note",
+                    "format": "plain_text"
+                })
+                .as_object()
+                .unwrap()
+                .clone(),
+            ),
+        )
+        .await?;
+    assert_eq!(deepseek_write.is_error, Some(false));
+    assert_eq!(
+        deepseek_write.structured_content.as_ref().unwrap()["text"],
+        "DeepSeek polished message"
+    );
+    assert_eq!(
+        deepseek_write.structured_content.as_ref().unwrap()["provider"],
+        "mock-deepseek"
     );
 
     let invalid = client

@@ -18,6 +18,7 @@ pub struct AppServices {
     pub search: SearchService,
     pub xai_writing: Option<WritingService>,
     pub kimi_writing: Option<WritingService>,
+    pub deepseek_writing: Option<WritingService>,
 }
 
 impl AppServices {
@@ -25,11 +26,13 @@ impl AppServices {
         search: Arc<dyn SearchCapability>,
         xai_writing: Option<Arc<dyn WritingCapability>>,
         kimi_writing: Option<Arc<dyn WritingCapability>>,
+        deepseek_writing: Option<Arc<dyn WritingCapability>>,
     ) -> Self {
         Self {
             search: SearchService::new(search),
             xai_writing: xai_writing.map(WritingService::new),
             kimi_writing: kimi_writing.map(WritingService::new),
+            deepseek_writing: deepseek_writing.map(WritingService::new),
         }
     }
 
@@ -39,6 +42,10 @@ impl AppServices {
 
     pub fn kimi_writing(&self) -> Option<&WritingService> {
         self.kimi_writing.as_ref()
+    }
+
+    pub fn deepseek_writing(&self) -> Option<&WritingService> {
+        self.deepseek_writing.as_ref()
     }
 }
 

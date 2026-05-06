@@ -40,3 +40,19 @@ value = "replace-with-kimi-code-api-key"
 [[kimi.api_keys]]
 id = "backup"
 value = "replace-with-second-kimi-code-api-key"
+
+# DeepSeek powers:
+# - deepseek_write_text
+[deepseek]
+base_url = "https://api.deepseek.com"
+# proxy_url = "http://127.0.0.1:7890"
+writing_model = "deepseek-v4-pro"
+
+[[deepseek.api_keys]]
+id = "primary"
+value = "replace-with-deepseek-api-key"
+
+# Optional: configure multiple keys for rotation/failover.
+[[deepseek.api_keys]]
+id = "backup"
+value = "replace-with-second-deepseek-api-key"

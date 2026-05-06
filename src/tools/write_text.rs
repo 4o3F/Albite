@@ -123,7 +123,9 @@ impl AsyncTool<McpServer> for WriteTextTool {
         service
             .services()
             .xai_writing()
-            .ok_or_else(|| ErrorData::internal_error("xAI writing provider is not configured", None))?
+            .ok_or_else(|| {
+                ErrorData::internal_error("xAI writing provider is not configured", None)
+            })?
             .execute(args.into())
             .await
             .map_err(ToolError::from)

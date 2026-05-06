@@ -24,6 +24,7 @@ pub struct Config {
     pub key_cooldown: Duration,
     pub xai: XaiConfig,
     pub kimi: KimiConfig,
+    pub deepseek: DeepSeekConfig,
     pub store: Arc<ConfigStore>,
 }
 
@@ -45,6 +46,14 @@ pub struct XaiConfig {
 
 #[derive(Clone)]
 pub struct KimiConfig {
+    pub base_url: String,
+    pub proxy_url: Option<String>,
+    pub writing_model: String,
+    pub api_keys: Vec<ApiKeyConfig>,
+}
+
+#[derive(Clone)]
+pub struct DeepSeekConfig {
     pub base_url: String,
     pub proxy_url: Option<String>,
     pub writing_model: String,
@@ -136,6 +145,11 @@ impl ConfigStore {
                 let before = persisted.kimi.api_keys.len();
                 persisted.kimi.api_keys.retain(|key| key.id != key_id);
                 before != persisted.kimi.api_keys.len()
+            }
+            "deepseek" => {
+                let before = persisted.deepseek.api_keys.len();
+                persisted.deepseek.api_keys.retain(|key| key.id != key_id);
+                before != persisted.deepseek.api_keys.len()
             }
             other => return Err(ConfigError::UnsupportedProvider(other.to_string())),
         };
@@ -276,6 +290,36 @@ impl Config {
             })
             .collect::<Result<Vec<_>, _>>()?;
 
+        let mut seen = HashSet::new();
+        let deepseek_api_keys = persisted
+            .deepseek
+            .api_keys
+            .into_iter()
+            .map(|entry| {
+                if entry.id.trim().is_empty() {
+                    return Err(ConfigError::InvalidConfig(
+                        "deepseek.api_keys entries require a non-empty `id`".to_string(),
+                    ));
+                }
+                if entry.value.trim().is_empty() {
+                    return Err(ConfigError::InvalidConfig(format!(
+                        "deepseek.api_keys entry `{}` requires a non-empty `value`",
+                        entry.id
+                    )));
+                }
+                if !seen.insert(entry.id.clone()) {
+                    return Err(ConfigError::InvalidConfig(format!(
+                        "duplicate deepseek API key id `{}`",
+                        entry.id
+                    )));
+                }
+                Ok(ApiKeyConfig {
+                    id: entry.id,
+                    value: SecretString::new(entry.value.into_boxed_str()),
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+
         let protocol_version = match env_override("ALBITE_PROTOCOL_VERSION") {
             Some(value) => parse_protocol_version(&value)?,
             None => persisted.server.protocol_version,
@@ -286,11 +330,16 @@ impl Config {
             env_override("ALBITE_XAI_SEARCH_MODEL").unwrap_or(persisted.xai.search_model);
         let writing_model =
             env_override("ALBITE_XAI_WRITING_MODEL").unwrap_or(persisted.xai.writing_model);
-        let kimi_base_url =
-            env_override("ALBITE_KIMI_BASE_URL").unwrap_or(persisted.kimi.base_url);
+        let kimi_base_url = env_override("ALBITE_KIMI_BASE_URL").unwrap_or(persisted.kimi.base_url);
         let kimi_proxy_url = env_override("ALBITE_KIMI_PROXY_URL").or(persisted.kimi.proxy_url);
-        let kimi_writing_model = env_override("ALBITE_KIMI_WRITING_MODEL")
-            .unwrap_or(persisted.kimi.writing_model);
+        let kimi_writing_model =
+            env_override("ALBITE_KIMI_WRITING_MODEL").unwrap_or(persisted.kimi.writing_model);
+        let deepseek_base_url =
+            env_override("ALBITE_DEEPSEEK_BASE_URL").unwrap_or(persisted.deepseek.base_url);
+        let deepseek_proxy_url =
+            env_override("ALBITE_DEEPSEEK_PROXY_URL").or(persisted.deepseek.proxy_url);
+        let deepseek_writing_model = env_override("ALBITE_DEEPSEEK_WRITING_MODEL")
+            .unwrap_or(persisted.deepseek.writing_model);
 
         if xai_api_keys.is_empty() {
             return Err(ConfigError::InvalidConfig(
@@ -298,7 +347,10 @@ impl Config {
             ));
         }
 
-        if base_url.trim().is_empty() || search_model.trim().is_empty() || writing_model.trim().is_empty() {
+        if base_url.trim().is_empty()
+            || search_model.trim().is_empty()
+            || writing_model.trim().is_empty()
+        {
             return Err(ConfigError::InvalidConfig(
                 "xAI base URL and model names must be non-empty".to_string(),
             ));
@@ -309,6 +361,14 @@ impl Config {
         {
             return Err(ConfigError::InvalidConfig(
                 "Kimi base URL and writing model must be non-empty".to_string(),
+            ));
+        }
+
+        if !deepseek_api_keys.is_empty()
+            && (deepseek_base_url.trim().is_empty() || deepseek_writing_model.trim().is_empty())
+        {
+            return Err(ConfigError::InvalidConfig(
+                "DeepSeek base URL and writing model must be non-empty".to_string(),
             ));
         }
 
@@ -333,6 +393,12 @@ impl Config {
                 proxy_url: kimi_proxy_url,
                 writing_model: kimi_writing_model,
                 api_keys: kimi_api_keys,
+            },
+            deepseek: DeepSeekConfig {
+                base_url: deepseek_base_url,
+                proxy_url: deepseek_proxy_url,
+                writing_model: deepseek_writing_model,
+                api_keys: deepseek_api_keys,
             },
             store,
         })
@@ -371,6 +437,15 @@ impl Config {
                     value: SecretString::new("kimi-test-key".to_string().into_boxed_str()),
                 }],
             },
+            deepseek: DeepSeekConfig {
+                base_url: "http://127.0.0.1:1/v1".to_string(),
+                proxy_url: None,
+                writing_model: default_deepseek_writing_model(),
+                api_keys: vec![ApiKeyConfig {
+                    id: "deepseek-test".to_string(),
+                    value: SecretString::new("deepseek-test-key".to_string().into_boxed_str()),
+                }],
+            },
             store: Arc::new(ConfigStore::new(config_path)),
         }
     }
@@ -384,6 +459,8 @@ struct PersistedConfig {
     xai: PersistedXaiConfig,
     #[serde(default)]
     kimi: PersistedKimiConfig,
+    #[serde(default)]
+    deepseek: PersistedDeepSeekConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -414,7 +491,6 @@ impl Default for PersistedServerConfig {
         }
     }
 }
-
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PersistedXaiConfig {
@@ -460,6 +536,29 @@ impl Default for PersistedKimiConfig {
             base_url: default_kimi_base_url(),
             proxy_url: None,
             writing_model: default_kimi_writing_model(),
+            api_keys: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PersistedDeepSeekConfig {
+    #[serde(default = "default_deepseek_base_url")]
+    base_url: String,
+    #[serde(default)]
+    proxy_url: Option<String>,
+    #[serde(default = "default_deepseek_writing_model")]
+    writing_model: String,
+    #[serde(default)]
+    api_keys: Vec<PersistedApiKey>,
+}
+
+impl Default for PersistedDeepSeekConfig {
+    fn default() -> Self {
+        Self {
+            base_url: default_deepseek_base_url(),
+            proxy_url: None,
+            writing_model: default_deepseek_writing_model(),
             api_keys: Vec::new(),
         }
     }
@@ -542,6 +641,14 @@ fn default_kimi_base_url() -> String {
 
 fn default_kimi_writing_model() -> String {
     "kimi-for-coding".to_string()
+}
+
+fn default_deepseek_base_url() -> String {
+    "https://api.deepseek.com".to_string()
+}
+
+fn default_deepseek_writing_model() -> String {
+    "deepseek-v4-pro".to_string()
 }
 
 fn default_base_url() -> String {

@@ -4,11 +4,7 @@ use rmcp::{
 };
 use std::borrow::Cow;
 
-use crate::{
-    error::ToolError,
-    mcp::server::McpServer,
-    tools::write_text::WriteTextArgs,
-};
+use crate::{error::ToolError, mcp::server::McpServer, tools::write_text::WriteTextArgs};
 
 pub struct KimiWriteTextTool;
 
@@ -51,7 +47,9 @@ impl AsyncTool<McpServer> for KimiWriteTextTool {
         service
             .services()
             .kimi_writing()
-            .ok_or_else(|| ErrorData::internal_error("Kimi writing provider is not configured", None))?
+            .ok_or_else(|| {
+                ErrorData::internal_error("Kimi writing provider is not configured", None)
+            })?
             .execute(args.into())
             .await
             .map_err(ToolError::from)

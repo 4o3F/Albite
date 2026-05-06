@@ -13,9 +13,8 @@ use crate::{
     config::Config,
     error::FatalError,
     tools::{
-        kimi_write_text::KimiWriteTextTool,
-        search_web::SearchWebTool,
-        write_text::WriteTextTool,
+        deepseek_write_text::DeepSeekWriteTextTool, kimi_write_text::KimiWriteTextTool,
+        search_web::SearchWebTool, write_text::WriteTextTool,
     },
 };
 
@@ -31,7 +30,8 @@ impl McpServer {
         let tool_router = ToolRouter::new()
             .with_async_tool::<SearchWebTool>()
             .with_async_tool::<WriteTextTool>()
-            .with_async_tool::<KimiWriteTextTool>();
+            .with_async_tool::<KimiWriteTextTool>()
+            .with_async_tool::<DeepSeekWriteTextTool>();
 
         Self {
             config,
@@ -66,7 +66,13 @@ impl ServerHandler for McpServer {
                 self.config.server.name.clone(),
                 self.config.server.version.clone(),
             ))
-            .with_instructions("Use Albite for web search and writing tasks. Use `xai_search_web` for xAI-backed web search, `xai_write_text` for xAI-backed writing, and `kimi_write_text` for Kimi Code-backed writing.")
+            .with_instructions(concat!(
+                "Use Albite for web search and writing tasks. ",
+                "Use `xai_search_web` for xAI-backed web search, ",
+                "`xai_write_text` for xAI-backed writing, ",
+                "`kimi_write_text` for Kimi Code-backed writing, and ",
+                "`deepseek_write_text` for DeepSeek v4-backed writing."
+            ))
             .with_protocol_version(protocol_version(&self.config.server.protocol_version))
     }
 }

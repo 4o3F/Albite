@@ -107,6 +107,45 @@ value = "key-2"
 }
 
 #[test]
+fn permanent_failures_remove_deepseek_keys_and_rewrite_config_atomically() {
+    let directory = tempdir().unwrap();
+    let config_path = directory.path().join("albite.toml");
+    fs::write(
+        &config_path,
+        r#"[deepseek]
+base_url = "https://api.deepseek.com"
+writing_model = "deepseek-v4-pro"
+
+[[deepseek.api_keys]]
+id = "primary"
+value = "key-1"
+
+[[deepseek.api_keys]]
+id = "secondary"
+value = "key-2"
+"#,
+    )
+    .unwrap();
+
+    let store = config::ConfigStore::new(config_path.clone());
+    let pool = KeyPool::new(
+        "deepseek",
+        vec![key("primary", "key-1"), key("secondary", "key-2")],
+        Duration::from_secs(30),
+        store.removal_callback(),
+    )
+    .unwrap();
+
+    pool.mark_permanent_failure("primary").unwrap();
+
+    let updated = fs::read_to_string(&config_path).unwrap();
+    assert!(!updated.contains("id = \"primary\""));
+    assert!(updated.contains("id = \"secondary\""));
+    assert_eq!(pool.active_ids(), vec!["secondary".to_string()]);
+    assert!(toml::from_str::<toml::Value>(&updated).is_ok());
+}
+
+#[test]
 fn permanent_failures_remove_kimi_keys_and_rewrite_config_atomically() {
     let directory = tempdir().unwrap();
     let config_path = directory.path().join("albite.toml");
